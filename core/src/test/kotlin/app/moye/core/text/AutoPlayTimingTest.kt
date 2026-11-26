@@ -55,12 +55,24 @@ class AutoPlayTimingTest {
     }
 
     @Test
-    fun typewriterOffShowsEverySentenceAndTurnsThePage() {
+    fun typewriterOffAdvancesOneFullyShownSentenceAtATime() {
         val page = pageOf(book)
+        assertTrue(page.sentences.size > 1)
         val shown = SentenceReveal.enter(page, typewriterEnabled = false)
-        assertEquals(page.sentences.size, shown.revealedCount)
+        assertEquals(1, shown.revealedCount)
         assertFalse(shown.typing)
-        assertIs<RevealStep.NextPage>(SentenceReveal.onAutoPlay(page, shown, typewriterEnabled = false))
+        var reveal = shown
+        while (reveal.revealedCount < page.sentences.size) {
+            reveal = assertIs<RevealStep.Updated>(
+                SentenceReveal.onAutoPlay(page, reveal, typewriterEnabled = false),
+            ).reveal
+            val current = page.sentences[reveal.revealedCount - 1]
+            assertEquals(current.text.length, reveal.typedChars)
+            assertFalse(reveal.typing)
+        }
+        assertIs<RevealStep.NextPage>(
+            SentenceReveal.onAutoPlay(page, reveal, typewriterEnabled = false),
+        )
     }
 
     @Test

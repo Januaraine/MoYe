@@ -16,9 +16,10 @@ sealed class RevealStep {
 }
 
 /**
- * The right side advances one sentence. A new sentence types out, and a sentence
- * already reached opens in full. The left side returns one sentence, fully shown.
- * The first sentence asks for the previous page; the last asks for the next.
+ * The right side first completes an active typewriter sentence, then advances one
+ * sentence at a time. New sentences type out when enabled and otherwise open in
+ * full. A sentence already reached opens in full. The left side returns one
+ * sentence, fully shown. The first and last sentences ask for the adjacent page.
  * Auto Play still waits until the current sentence is fully visible.
  */
 object SentenceReveal {
@@ -31,7 +32,7 @@ object SentenceReveal {
     fun enter(page: ReadingPage, typewriterEnabled: Boolean): PageReveal {
         val first = page.sentences.firstOrNull()
             ?: return PageReveal(0, 0, false, page.start)
-        if (!typewriterEnabled) return wholePage(page, first.startOffset)
+        if (!typewriterEnabled) return showSentence(page, 0, immediate = true)
         return revealSentence(1, first)
     }
 
@@ -87,6 +88,13 @@ object SentenceReveal {
         furthestReachedOffset: Int = -1,
     ): RevealStep {
         if (page.sentences.isEmpty()) return RevealStep.NextPage
+        val currentIndex = reveal.revealedCount - 1
+        val current = page.sentences.getOrNull(currentIndex)
+        if (current != null && (reveal.typing || reveal.typedChars < current.text.length)) {
+            return RevealStep.Updated(
+                reveal.copy(typedChars = current.text.length, typing = false),
+            )
+        }
         if (reveal.revealedCount >= page.sentences.size && reveal.revealedCount > 0) return RevealStep.NextPage
         val nextIndex = reveal.revealedCount.coerceAtLeast(0)
         if (nextIndex > page.sentences.lastIndex) return RevealStep.NextPage
@@ -124,8 +132,13 @@ object SentenceReveal {
     fun onAutoPlay(page: ReadingPage, reveal: PageReveal, typewriterEnabled: Boolean): RevealStep {
         if (page.sentences.isEmpty()) return RevealStep.NextPage
         if (!typewriterEnabled) {
+            if (reveal.revealedCount <= 0) {
+                return RevealStep.Updated(enter(page, typewriterEnabled = false))
+            }
             if (reveal.revealedCount < page.sentences.size) {
-                return RevealStep.Updated(wholePage(page, reveal.anchorOffset))
+                return RevealStep.Updated(
+                    showSentence(page, reveal.revealedCount, immediate = true),
+                )
             }
             return RevealStep.NextPage
         }

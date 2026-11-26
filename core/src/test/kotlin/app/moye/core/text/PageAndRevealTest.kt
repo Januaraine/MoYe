@@ -92,15 +92,27 @@ class PageAndRevealTest {
     }
 
     @Test
-    fun rightTapAdvancesOneSentenceWhileTheCurrentOneIsStillTyping() {
+    fun rightTapWhileTypingOnlyCompletesTheCurrentSentence() {
         val page = pageOf(sample, linesPerPage = 8)
         assertTrue(page.sentences.size > 1)
         val typing = SentenceReveal.enter(page, typewriterEnabled = true)
         assertTrue(typing.typing)
         assertEquals("这", SentenceReveal.visiblePrefix(page.sentences[0].text, typing.typedChars))
 
-        val next = assertIs<RevealStep.Updated>(
+        val completed = assertIs<RevealStep.Updated>(
             SentenceReveal.onTap(page, typing, typewriterEnabled = true),
+        ).reveal
+        assertEquals(1, completed.revealedCount)
+        assertEquals(typing.anchorOffset, completed.anchorOffset)
+        assertFalse(completed.typing)
+        assertEquals(page.sentences[0].text.length, completed.typedChars)
+        assertEquals(
+            page.sentences[0].text,
+            SentenceReveal.visiblePrefix(page.sentences[0].text, completed.typedChars),
+        )
+
+        val next = assertIs<RevealStep.Updated>(
+            SentenceReveal.onTap(page, completed, typewriterEnabled = true),
         ).reveal
         assertEquals(2, next.revealedCount)
         assertEquals(page.sentences[1].startOffset, next.anchorOffset)
@@ -114,7 +126,9 @@ class PageAndRevealTest {
         val page = pageOf(sample, linesPerPage = 8)
         assertTrue(page.sentences.size >= 3)
         var reveal = SentenceReveal.enter(page, typewriterEnabled = true)
+        reveal = assertIs<RevealStep.Updated>(SentenceReveal.onTap(page, reveal, true)).reveal
         reveal = assertIs<RevealStep.Updated>(SentenceReveal.onTap(page, reveal, typewriterEnabled = true)).reveal
+        reveal = assertIs<RevealStep.Updated>(SentenceReveal.onTap(page, reveal, true)).reveal
         reveal = assertIs<RevealStep.Updated>(SentenceReveal.onTap(page, reveal, typewriterEnabled = true)).reveal
         assertEquals(3, reveal.revealedCount)
 
@@ -156,8 +170,11 @@ class PageAndRevealTest {
     fun aVisitedSentenceOpensInFullInsteadOfTypingAgain() {
         val page = pageOf(sample, linesPerPage = 8)
         val first = SentenceReveal.enter(page, typewriterEnabled = true)
-        val second = assertIs<RevealStep.Updated>(
+        val completedFirst = assertIs<RevealStep.Updated>(
             SentenceReveal.onTap(page, first, typewriterEnabled = true),
+        ).reveal
+        val second = assertIs<RevealStep.Updated>(
+            SentenceReveal.onTap(page, completedFirst, typewriterEnabled = true),
         ).reveal
         val reached = page.sentences[1].endOffset - 1
         val back = assertIs<RevealStep.Updated>(SentenceReveal.onPrevious(page, second)).reveal
@@ -183,6 +200,23 @@ class PageAndRevealTest {
         }
         assertEquals(page.sentences.size, reveal.revealedCount)
         assertIs<RevealStep.NextPage>(SentenceReveal.onTap(page, reveal, typewriterEnabled = true))
+    }
+
+    @Test
+    fun tappingWhileTheLastSentenceIsTypingCompletesItBeforeTurningThePage() {
+        val page = pageOf(sample, linesPerPage = 8)
+        val lastIndex = page.sentences.lastIndex
+        val typing = SentenceReveal.showSentence(page, lastIndex, immediate = false)
+
+        val completed = assertIs<RevealStep.Updated>(
+            SentenceReveal.onTap(page, typing, typewriterEnabled = true),
+        ).reveal
+        assertEquals(page.sentences.size, completed.revealedCount)
+        assertFalse(completed.typing)
+        assertEquals(page.sentences.last().text.length, completed.typedChars)
+        assertIs<RevealStep.NextPage>(
+            SentenceReveal.onTap(page, completed, typewriterEnabled = true),
+        )
     }
 
     @Test
@@ -236,14 +270,25 @@ class PageAndRevealTest {
     }
 
     @Test
-    fun disablingTypewriterShowsTheWholePageAtOnce() {
+    fun typewriterOffShowsEachSentenceFullyBeforeAdvancing() {
         val page = pageOf(sample, linesPerPage = 8)
         val shown = SentenceReveal.enter(page, typewriterEnabled = false)
-        assertEquals(page.sentences.size, shown.revealedCount)
+        assertEquals(1, shown.revealedCount)
         assertFalse(shown.typing)
-        assertEquals(page.sentences.last().text.length, shown.typedChars)
-        assertIs<RevealStep.NextPage>(SentenceReveal.onTap(page, shown, typewriterEnabled = false))
-        assertIs<RevealStep.NextPage>(SentenceReveal.onAutoPlay(page, shown, typewriterEnabled = false))
+        assertEquals(page.sentences.first().text.length, shown.typedChars)
+        val next = assertIs<RevealStep.Updated>(
+            SentenceReveal.onTap(page, shown, typewriterEnabled = false),
+        ).reveal
+        assertEquals(2, next.revealedCount)
+        assertEquals(page.sentences[1].text.length, next.typedChars)
+        assertFalse(next.typing)
+        assertIs<RevealStep.NextPage>(
+            SentenceReveal.onAutoPlay(
+                page,
+                next.copy(revealedCount = page.sentences.size, typedChars = page.sentences.last().text.length),
+                typewriterEnabled = false,
+            ),
+        )
     }
 
     @Test

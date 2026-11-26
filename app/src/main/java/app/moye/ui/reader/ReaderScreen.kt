@@ -460,8 +460,8 @@ private fun ReadingBody(
                     } else if (state.writingMode == WritingMode.VERTICAL) {
                         val visible = visiblePageText(
                             page.sentences,
-                            if (state.settings.typewriterEnabled) state.revealedCount else page.sentences.size,
-                            if (state.settings.typewriterEnabled) state.typedChars else Int.MAX_VALUE,
+                            state.revealedCount,
+                            state.typedChars,
                         )
                         val verticalPage = remember(visible, textWidth, textHeight, fontPx, state.settings.letterSpacingEm, state.settings.lineHeight) {
                             paginateVerticalFor(
@@ -499,11 +499,7 @@ private fun ReadingBody(
                                 extraLines += (slack / linePx).toInt().coerceAtLeast(1)
                             }
                         }
-                        val shownCount = if (state.settings.typewriterEnabled) {
-                            state.revealedCount.coerceIn(0, page.sentences.size)
-                        } else {
-                            page.sentences.size
-                        }
+                        val shownCount = state.revealedCount.coerceIn(0, page.sentences.size)
                         Text(
                             text = paragraphTexts(
                                 page.sentences,

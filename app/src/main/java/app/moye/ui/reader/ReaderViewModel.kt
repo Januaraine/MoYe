@@ -251,13 +251,15 @@ class ReaderViewModel(
             val keepFull = previous != null && latest.isFullyRevealed() && latest.offset <= previous.start
             val typeFirstSentence = !keepFull &&
                 opening &&
-                restored.revealedCount <= 1 &&
-                latest.settings.typewriterEnabled &&
                 sentence != null &&
-                sentence.text.isNotEmpty()
+                sentence.text.isNotEmpty() &&
+                (
+                    restored.revealedCount <= 1 ||
+                        (!latest.settings.typewriterEnabled && offset <= page.start)
+                    )
             val reveal = when {
                 keepFull -> SentenceReveal.revisit(page)
-                typeFirstSentence -> SentenceReveal.enter(page, true)
+                typeFirstSentence -> SentenceReveal.enter(page, latest.settings.typewriterEnabled)
                 else -> restored.copy(typing = false)
             }
             pageEpoch++
