@@ -1,6 +1,7 @@
 package app.moye.ui.shelf
 
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,8 +24,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ViewList
 import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.WbSunny
@@ -58,8 +65,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
@@ -90,6 +99,8 @@ import app.moye.core.time.DurationParts
 @Composable
 fun ShelfScreen(onOpenBook: (String) -> Unit, onAppearanceChanged: (Appearance) -> Unit) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val gridColumns = if (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) 6 else 4
     val container = (context.applicationContext as MoYeApplication).container
     val viewModel: ShelfViewModel = viewModel(factory = ShelfViewModelFactory(container.repository, container.settings))
     val state by viewModel.state.collectAsState()
@@ -153,6 +164,14 @@ fun ShelfScreen(onOpenBook: (String) -> Unit, onAppearanceChanged: (Appearance) 
                     }
                 },
                 actions = {
+                    IconButton(onClick = viewModel::toggleGridMode) {
+                        Icon(
+                            if (state.gridMode) Icons.AutoMirrored.Outlined.ViewList else Icons.Outlined.GridView,
+                            contentDescription = stringResource(
+                                if (state.gridMode) R.string.switch_to_list else R.string.switch_to_grid,
+                            ),
+                        )
+                    }
                     val night = state.appearance == Appearance.NIGHT
                     IconButton(onClick = {
                         val next = viewModel.toggleAppearance()
@@ -238,19 +257,39 @@ fun ShelfScreen(onOpenBook: (String) -> Unit, onAppearanceChanged: (Appearance) 
                             onAction = { viewModel.setQuery("") },
                         )
                     } else {
-                        LazyColumn(
-                            contentPadding = PaddingValues(bottom = 28.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            items(visible, key = { it.id }) { book ->
-                                BookCard(
-                                    book = book,
-                                    coverFile = container.repository.coverFile(book),
-                                    coverRevision = state.coverRevision,
-                                    onOpen = { onOpenBook(book.id) },
-                                    onEdit = { viewModel.beginEdit(book) },
-                                    onRemove = { viewModel.beginRemove(book) },
-                                )
+                        if (state.gridMode) {
+                            LazyVerticalGrid(
+                                columns = GridCells.Fixed(gridColumns),
+                                contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(16.dp),
+                            ) {
+                                items(visible, key = { it.id }) { book ->
+                                    BookGridItem(
+                                        book = book,
+                                        coverFile = container.repository.coverFile(book),
+                                        coverRevision = state.coverRevision,
+                                        onOpen = { onOpenBook(book.id) },
+                                        onEdit = { viewModel.beginEdit(book) },
+                                        onRemove = { viewModel.beginRemove(book) },
+                                    )
+                                }
+                            }
+                        } else {
+                            LazyColumn(
+                                contentPadding = PaddingValues(bottom = 28.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                items(visible, key = { it.id }) { book ->
+                                    BookCard(
+                                        book = book,
+                                        coverFile = container.repository.coverFile(book),
+                                        coverRevision = state.coverRevision,
+                                        onOpen = { onOpenBook(book.id) },
+                                        onEdit = { viewModel.beginEdit(book) },
+                                        onRemove = { viewModel.beginRemove(book) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -347,6 +386,101 @@ private fun BookCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+}
+
+@Composable
+private fun BookGridItem(
+    book: BookRecord,
+    coverFile: File?,
+    coverRevision: Int,
+    onOpen: () -> Unit,
+    onEdit: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.69f),
+        ) {
+            BookCoverArt(
+                title = book.title,
+                file = coverFile,
+                revision = coverRevision,
+                modifier = Modifier.fillMaxSize(),
+            )
+            Text(
+                text = stringResource(
+                    R.string.grid_progress_percent,
+                    ReadingProgress.percent(book.charOffset, book.totalChars),
+                ),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(5.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color.Black.copy(alpha = 0.6f))
+                    .padding(horizontal = 5.dp, vertical = 3.dp),
+                color = Color.White,
+                fontSize = 10.sp,
+                maxLines = 1,
+            )
+            Text(
+                text = formatDuration(book.readingDurationMs),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(5.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color.Black.copy(alpha = 0.6f))
+                    .padding(horizontal = 5.dp, vertical = 3.dp),
+                color = Color.White,
+                fontSize = 10.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            IconButton(
+                onClick = { menu = true },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(3.dp)
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color.Black.copy(alpha = 0.6f)),
+            ) {
+                Icon(
+                    Icons.Outlined.MoreVert,
+                    contentDescription = stringResource(R.string.more_actions),
+                    tint = Color.White,
+                )
+            }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.edit_book)) },
+                    onClick = { menu = false; onEdit() },
+                )
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.remove_book)) },
+                    onClick = { menu = false; onRemove() },
+                )
+            }
+        }
+        Text(
+            text = book.title,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+            style = MaterialTheme.typography.bodyMedium,
+            fontFamily = FontFamily.Serif,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

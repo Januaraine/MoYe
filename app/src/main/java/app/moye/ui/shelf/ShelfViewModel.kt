@@ -31,6 +31,7 @@ data class ShelfUiState(
     val loading: Boolean = true,
     val loadFailed: Boolean = false,
     val books: List<BookRecord> = emptyList(),
+    val gridMode: Boolean = true,
     val query: String = "",
     val importing: Boolean = false,
     val importError: ImportError? = null,
@@ -80,6 +81,10 @@ class ShelfViewModel(
 
     fun setQuery(query: String) {
         _state.update { it.copy(query = query) }
+    }
+
+    fun toggleGridMode() {
+        _state.update { it.copy(gridMode = !it.gridMode) }
     }
 
     fun importAll(uris: List<Uri>) {
