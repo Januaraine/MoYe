@@ -20,6 +20,11 @@
     <string name="switch_to_grid">Switch to grid view</string>
     <string name="switch_to_list">Switch to list view</string>
     <string name="grid_progress_percent">%1$d%% read</string>
+    <string name="sort_button">Sort: %1$s</string>
+    <string name="sort_recent">Recently read</string>
+    <string name="sort_title">Title</string>
+    <string name="sort_custom">Custom</string>
+    <string name="reorder_hint">Long-press a book to reorder</string>
     <string name="edit_book">Edit title and author</string>
     <string name="remove_book">Remove</string>
     <string name="author_unknown">Unknown author</string>
@@ -84,6 +89,7 @@
     <string name="typewriter_hint">Turning this off shows the whole page at once. Reading then moves page by page.</string>
     <string name="cover">Cover</string>
     <string name="speed_value">%1$.1f×</string>
+    <string name="setting_value">%1$s  %2$.1f</string>
     <string name="page_direction">Page turn</string>
     <string name="direction_horizontal">Horizontal</string>
     <string name="direction_vertical">Vertical</string>

@@ -716,7 +716,7 @@ private fun SpeedSlider(
     color: Color,
     onChange: (Float) -> Unit,
 ) {
-    Text("$label  ${"%.1f".format(value)}", color = color)
+    Text(stringResource(R.string.setting_value, label, value), color = color)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(stringResource(R.string.typewriter_slow), color = color, style = MaterialTheme.typography.labelMedium)
         Slider(
@@ -771,7 +771,7 @@ private fun SettingSlider(
     color: androidx.compose.ui.graphics.Color,
     onChange: (Float) -> Unit,
 ) {
-    Text("$label  ${"%.1f".format(value)}", color = color)
+    Text(stringResource(R.string.setting_value, label, value), color = color)
     Slider(value = value, onValueChange = onChange, valueRange = min..max)
 }
 

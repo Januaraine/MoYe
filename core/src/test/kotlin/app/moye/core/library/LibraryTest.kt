@@ -8,6 +8,7 @@ import app.moye.core.model.WritingMode
 import app.moye.core.model.effectiveWritingMode
 import app.moye.core.settings.FileSettingsStore
 import app.moye.core.settings.ReaderSettings
+import app.moye.core.settings.ShelfSortMode
 import app.moye.core.model.PageTurnDirection
 import java.io.File
 import java.nio.file.Files
@@ -27,12 +28,14 @@ class LibraryTest {
         library.add(sample("b", "Beta", offset = 3, duration = 50, total = 80))
         library.updateProgress("a", 40)
         library.addReadingTime("b", 25)
+        library.markRead("b", 1_234)
 
         val reloaded = Library(FileLibraryStore(File(dir, "library.json")))
         assertEquals(40, reloaded.get("a")?.charOffset)
         assertEquals(3, reloaded.get("b")?.charOffset)
         assertEquals(1000, reloaded.get("a")?.readingDurationMs)
         assertEquals(75, reloaded.get("b")?.readingDurationMs)
+        assertEquals(1_234, reloaded.get("b")?.lastReadAtEpochMs)
         assertEquals("Renamed", reloaded.updateMetadata("a", "Renamed", "Writer")?.title)
         assertEquals("Writer", reloaded.get("a")?.author)
     }
@@ -112,6 +115,8 @@ class LibraryTest {
                 typewriterSpeed = 2.5f,
                 languageTag = "en",
                 appearance = Appearance.NIGHT,
+                shelfSortMode = ShelfSortMode.TITLE,
+                customBookOrder = listOf("book-b", "book-a", "book-b"),
             ),
         )
         val loaded = FileSettingsStore(file).load()
@@ -123,6 +128,8 @@ class LibraryTest {
         assertFalse(loaded.typewriterEnabled)
         assertEquals(2.5f, loaded.typewriterSpeed)
         assertEquals("en", loaded.languageTag)
+        assertEquals(ShelfSortMode.TITLE, loaded.shelfSortMode)
+        assertEquals(listOf("book-b", "book-a"), loaded.customBookOrder)
         assertEquals(WritingMode.VERTICAL, effectiveWritingMode(null, loaded.txtWritingMode))
         assertEquals(WritingMode.HORIZONTAL, effectiveWritingMode(WritingMode.HORIZONTAL, WritingMode.VERTICAL))
     }
@@ -138,6 +145,8 @@ class LibraryTest {
         assertEquals(1f, loaded.typewriterSpeed)
         assertEquals("zh", loaded.languageTag)
         assertEquals(Appearance.DAY, loaded.appearance)
+        assertEquals(ShelfSortMode.RECENT, loaded.shelfSortMode)
+        assertEquals(emptyList(), loaded.customBookOrder)
     }
 
     @Test

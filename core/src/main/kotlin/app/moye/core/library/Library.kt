@@ -25,6 +25,7 @@ data class BookRecord(
     val charOffset: Long = 0,
     val totalChars: Long = 0,
     val readingDurationMs: Long = 0,
+    val lastReadAtEpochMs: Long = 0,
     val importedAtEpochMs: Long = 0,
     val coverRelativePath: String? = null,
     val contentHash: String? = null,
@@ -151,6 +152,12 @@ class Library(private val store: FileLibraryStore) {
         if (deltaMs <= 0L) return get(id)
         return update(id) { current ->
             current.copy(readingDurationMs = current.readingDurationMs + deltaMs)
+        }
+    }
+
+    fun markRead(id: String, epochMillis: Long): BookRecord? {
+        return update(id) { current ->
+            current.copy(lastReadAtEpochMs = epochMillis.coerceAtLeast(0))
         }
     }
 

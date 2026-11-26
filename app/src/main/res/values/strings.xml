@@ -20,6 +20,11 @@
     <string name="switch_to_grid">切换到网格视图</string>
     <string name="switch_to_list">切换到列表视图</string>
     <string name="grid_progress_percent">已读 %1$d%%</string>
+    <string name="sort_button">排序：%1$s</string>
+    <string name="sort_recent">最近阅读</string>
+    <string name="sort_title">书名排序</string>
+    <string name="sort_custom">自定义</string>
+    <string name="reorder_hint">长按书籍可拖动排序</string>
     <string name="edit_book">编辑书名和作者</string>
     <string name="remove_book">移除</string>
     <string name="author_unknown">作者未知</string>
@@ -84,6 +89,7 @@
     <string name="typewriter_hint">关闭后，这一页的文字会一次全部显示，然后按页翻页。不会逐句出现，也不会逐段出现。</string>
     <string name="cover">封面</string>
     <string name="speed_value">%1$.1f×</string>
+    <string name="setting_value">%1$s  %2$.1f</string>
     <string name="page_direction">翻页方向</string>
     <string name="direction_horizontal">横向</string>
     <string name="direction_vertical">纵向</string>

@@ -12,6 +12,13 @@ import kotlinx.serialization.json.Json
 import java.io.File
 
 @Serializable
+enum class ShelfSortMode {
+    RECENT,
+    TITLE,
+    CUSTOM,
+}
+
+@Serializable
 data class ReaderSettings(
     val fontSizeSp: Float = 18f,
     val letterSpacingEm: Float = 0.02f,
@@ -24,6 +31,8 @@ data class ReaderSettings(
     val pageTurnDirection: PageTurnDirection = PageTurnDirection.HORIZONTAL,
     val txtWritingMode: WritingMode = WritingMode.HORIZONTAL,
     val languageTag: String = "",
+    val shelfSortMode: ShelfSortMode = ShelfSortMode.RECENT,
+    val customBookOrder: List<String> = emptyList(),
 ) {
     fun sanitized(): ReaderSettings = copy(
         fontSizeSp = fontSizeSp.coerceIn(14f, 36f),
@@ -35,6 +44,7 @@ data class ReaderSettings(
             "zh", "en", "" -> languageTag
             else -> ""
         },
+        customBookOrder = customBookOrder.distinct(),
     )
 
     companion object {

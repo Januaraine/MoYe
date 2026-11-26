@@ -9,6 +9,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,11 +27,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ViewList
+import androidx.compose.material.icons.outlined.ArrowDropDown
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Info
@@ -56,9 +62,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -67,17 +75,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -90,12 +109,13 @@ import app.moye.core.library.BookRecord
 import app.moye.core.library.filterBooks
 import app.moye.core.model.Appearance
 import app.moye.core.model.ImportError
+import app.moye.core.settings.ShelfSortMode
 import app.moye.data.ImportReport
 import app.moye.core.model.RemovalChoice
 import app.moye.core.text.ReadingProgress
 import app.moye.core.time.DurationParts
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ShelfScreen(onOpenBook: (String) -> Unit, onAppearanceChanged: (Appearance) -> Unit) {
     val context = LocalContext.current
@@ -104,7 +124,39 @@ fun ShelfScreen(onOpenBook: (String) -> Unit, onAppearanceChanged: (Appearance) 
     val container = (context.applicationContext as MoYeApplication).container
     val viewModel: ShelfViewModel = viewModel(factory = ShelfViewModelFactory(container.repository, container.settings))
     val state by viewModel.state.collectAsState()
+    val isEnglish = state.languageTag == "en" ||
+        (state.languageTag.isEmpty() && configuration.locales[0].language == "en")
     val snackbarHostState = remember { SnackbarHostState() }
+    val reorderState = remember { ShelfDragState() }
+    val listState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
+    val density = LocalDensity.current
+    val dragEdgeSizePx = with(density) { 56.dp.toPx() }
+    val autoScrollStepPx = with(density) { 8.dp.toPx() }
+    var sortMenu by remember { mutableStateOf(false) }
+    LaunchedEffect(state.sortMode) { reorderState.cancel() }
+    LaunchedEffect(
+        reorderState.draggingBookId,
+        reorderState.autoScrollDirection,
+        state.gridMode,
+        state.sortMode,
+    ) {
+        val draggingBookId = reorderState.draggingBookId
+        val direction = reorderState.autoScrollDirection
+        if (draggingBookId == null || direction == 0 || state.sortMode != ShelfSortMode.CUSTOM) {
+            return@LaunchedEffect
+        }
+        while (
+            reorderState.draggingBookId == draggingBookId &&
+            reorderState.autoScrollDirection == direction
+        ) {
+            val delta = autoScrollStepPx * direction
+            val consumed = if (state.gridMode) gridState.scrollBy(delta) else listState.scrollBy(delta)
+            if (consumed == 0f) break
+            delay(16)
+            reorderState.retarget(viewModel::moveBook)
+        }
+    }
     val keptMessage = stringResource(R.string.removed_kept)
     val deletedMessage = stringResource(R.string.removed_deleted)
     val failedMessage = stringResource(R.string.remove_failed)
@@ -186,11 +238,11 @@ fun ShelfScreen(onOpenBook: (String) -> Unit, onAppearanceChanged: (Appearance) 
                         )
                     }
                     TextButton(onClick = {
-                        val next = if (state.languageTag == "en") "zh" else "en"
+                        val next = if (isEnglish) "zh" else "en"
                         viewModel.setLanguage(next)
                         applyAppLanguage(next)
                     }) {
-                        Text(if (state.languageTag == "en") stringResource(R.string.language_zh) else stringResource(R.string.language_en))
+                        Text(if (isEnglish) stringResource(R.string.language_zh) else stringResource(R.string.language_en))
                     }
                     IconButton(onClick = { viewModel.setPrivacyVisible(true) }) {
                         Icon(Icons.Outlined.Info, contentDescription = stringResource(R.string.privacy))
@@ -205,20 +257,66 @@ fun ShelfScreen(onOpenBook: (String) -> Unit, onAppearanceChanged: (Appearance) 
                 .padding(padding)
                 .padding(horizontal = 20.dp),
         ) {
-            OutlinedTextField(
-                value = state.query,
-                onValueChange = viewModel::setQuery,
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text(stringResource(R.string.search_hint)) },
-                trailingIcon = {
-                    if (state.query.isNotEmpty()) {
-                        TextButton(onClick = { viewModel.setQuery("") }) {
-                            Text(stringResource(R.string.clear_search))
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedTextField(
+                    value = state.query,
+                    onValueChange = viewModel::setQuery,
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.search_hint)) },
+                    trailingIcon = {
+                        if (state.query.isNotEmpty()) {
+                            TextButton(onClick = { viewModel.setQuery("") }) {
+                                Text(stringResource(R.string.clear_search))
+                            }
+                        }
+                    },
+                )
+                Box {
+                    TextButton(onClick = { sortMenu = true }) {
+                        Text(
+                            stringResource(
+                                R.string.sort_button,
+                                stringResource(state.sortMode.stringResource()),
+                            ),
+                            maxLines = 1,
+                        )
+                        Icon(Icons.Outlined.ArrowDropDown, contentDescription = null)
+                    }
+                    DropdownMenu(expanded = sortMenu, onDismissRequest = { sortMenu = false }) {
+                        ShelfSortMode.entries.forEach { mode ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        stringResource(mode.stringResource()),
+                                        color = if (state.sortMode == mode) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                    )
+                                },
+                                onClick = {
+                                    viewModel.setSortMode(mode)
+                                    sortMenu = false
+                                },
+                            )
                         }
                     }
-                },
-            )
+                }
+            }
+            if (state.sortMode == ShelfSortMode.CUSTOM) {
+                Text(
+                    stringResource(R.string.reorder_hint),
+                    modifier = Modifier.padding(start = 12.dp, top = 2.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Spacer(Modifier.height(12.dp))
             Button(
                 onClick = { launcher.launch(OpenMultipleBooks.MIME_TYPES) },
@@ -260,6 +358,10 @@ fun ShelfScreen(onOpenBook: (String) -> Unit, onAppearanceChanged: (Appearance) 
                         if (state.gridMode) {
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(gridColumns),
+                                state = gridState,
+                                modifier = Modifier.onGloballyPositioned {
+                                    reorderState.updateViewport(it.boundsInRoot())
+                                },
                                 contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -269,6 +371,17 @@ fun ShelfScreen(onOpenBook: (String) -> Unit, onAppearanceChanged: (Appearance) 
                                         book = book,
                                         coverFile = container.repository.coverFile(book),
                                         coverRevision = state.coverRevision,
+                                        placementModifier = Modifier.animateItem(
+                                            placementSpec = spring(
+                                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                                stiffness = Spring.StiffnessMedium,
+                                            ),
+                                        ),
+                                        reorderState = reorderState,
+                                        reorderEnabled = state.sortMode == ShelfSortMode.CUSTOM,
+                                        dragEdgeSizePx = dragEdgeSizePx,
+                                        onMoveBook = viewModel::moveBook,
+                                        onSaveOrder = viewModel::saveCustomOrder,
                                         onOpen = { onOpenBook(book.id) },
                                         onEdit = { viewModel.beginEdit(book) },
                                         onRemove = { viewModel.beginRemove(book) },
@@ -277,6 +390,10 @@ fun ShelfScreen(onOpenBook: (String) -> Unit, onAppearanceChanged: (Appearance) 
                             }
                         } else {
                             LazyColumn(
+                                state = listState,
+                                modifier = Modifier.onGloballyPositioned {
+                                    reorderState.updateViewport(it.boundsInRoot())
+                                },
                                 contentPadding = PaddingValues(bottom = 28.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
@@ -285,6 +402,17 @@ fun ShelfScreen(onOpenBook: (String) -> Unit, onAppearanceChanged: (Appearance) 
                                         book = book,
                                         coverFile = container.repository.coverFile(book),
                                         coverRevision = state.coverRevision,
+                                        placementModifier = Modifier.animateItem(
+                                            placementSpec = spring(
+                                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                                stiffness = Spring.StiffnessMedium,
+                                            ),
+                                        ),
+                                        reorderState = reorderState,
+                                        reorderEnabled = state.sortMode == ShelfSortMode.CUSTOM,
+                                        dragEdgeSizePx = dragEdgeSizePx,
+                                        onMoveBook = viewModel::moveBook,
+                                        onSaveOrder = viewModel::saveCustomOrder,
                                         onOpen = { onOpenBook(book.id) },
                                         onEdit = { viewModel.beginEdit(book) },
                                         onRemove = { viewModel.beginRemove(book) },
@@ -327,15 +455,26 @@ private fun BookCard(
     book: BookRecord,
     coverFile: File?,
     coverRevision: Int,
+    placementModifier: Modifier,
+    reorderState: ShelfDragState,
+    reorderEnabled: Boolean,
+    dragEdgeSizePx: Float,
+    onMoveBook: (String, String) -> Unit,
+    onSaveOrder: () -> Unit,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
     onRemove: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     val fraction = ReadingProgress.fraction(book.charOffset, book.totalChars)
+    DisposableEffect(book.id, reorderState) {
+        onDispose { reorderState.removeBounds(book.id) }
+    }
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = placementModifier
+            .fillMaxWidth()
+            .shelfReorder(reorderState, book.id, reorderEnabled, dragEdgeSizePx, onMoveBook, onSaveOrder),
     ) {
         Column(Modifier.clickable(onClick = onOpen).padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -394,15 +533,26 @@ private fun BookGridItem(
     book: BookRecord,
     coverFile: File?,
     coverRevision: Int,
+    placementModifier: Modifier,
+    reorderState: ShelfDragState,
+    reorderEnabled: Boolean,
+    dragEdgeSizePx: Float,
+    onMoveBook: (String, String) -> Unit,
+    onSaveOrder: () -> Unit,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
     onRemove: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
+    DisposableEffect(book.id, reorderState) {
+        onDispose { reorderState.removeBounds(book.id) }
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onOpen),
+            .clickable(onClick = onOpen)
+            .then(placementModifier)
+            .shelfReorder(reorderState, book.id, reorderEnabled, dragEdgeSizePx, onMoveBook, onSaveOrder),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -482,6 +632,138 @@ private fun BookGridItem(
             overflow = TextOverflow.Ellipsis,
         )
     }
+}
+
+private fun ShelfSortMode.stringResource(): Int = when (this) {
+    ShelfSortMode.RECENT -> R.string.sort_recent
+    ShelfSortMode.TITLE -> R.string.sort_title
+    ShelfSortMode.CUSTOM -> R.string.sort_custom
+}
+
+private class ShelfDragState {
+    private val itemBounds = mutableStateMapOf<String, Rect>()
+    private var viewportBounds by mutableStateOf<Rect?>(null)
+    private var edgeSizePx = 0f
+    var draggingBookId by mutableStateOf<String?>(null)
+        private set
+    var dragOffset by mutableStateOf(Offset.Zero)
+        private set
+    var autoScrollDirection by mutableStateOf(0)
+        private set
+    private var hasMoved = false
+    private var pointerPosition = Offset.Zero
+    private var lastTargetId: String? = null
+
+    fun updateBounds(bookId: String, bounds: Rect) {
+        itemBounds[bookId] = bounds
+    }
+
+    fun updateViewport(bounds: Rect) {
+        viewportBounds = bounds
+        updateAutoScrollDirection()
+    }
+
+    fun removeBounds(bookId: String) {
+        itemBounds.remove(bookId)
+    }
+
+    fun start(bookId: String, localPosition: Offset, edgeSizePx: Float) {
+        val bounds = itemBounds[bookId] ?: return
+        draggingBookId = bookId
+        pointerPosition = bounds.topLeft + localPosition
+        dragOffset = Offset.Zero
+        lastTargetId = null
+        this.edgeSizePx = edgeSizePx
+        hasMoved = false
+        updateAutoScrollDirection()
+    }
+
+    fun drag(
+        bookId: String,
+        delta: Offset,
+        edgeSizePx: Float,
+        onMoveBook: (String, String) -> Unit,
+    ) {
+        if (draggingBookId != bookId) return
+        dragOffset += delta
+        pointerPosition += delta
+        this.edgeSizePx = edgeSizePx
+        updateAutoScrollDirection()
+        retarget(onMoveBook)
+    }
+
+    fun retarget(onMoveBook: (String, String) -> Unit) {
+        val bookId = draggingBookId ?: return
+        val targetId = itemBounds.entries.firstOrNull { (id, bounds) ->
+            id != bookId && bounds.contains(pointerPosition)
+        }?.key
+        if (targetId != lastTargetId) {
+            lastTargetId = targetId
+            if (targetId != null) {
+                hasMoved = true
+                onMoveBook(bookId, targetId)
+                dragOffset = Offset.Zero
+            }
+        }
+    }
+
+    fun finish(onSaveOrder: () -> Unit) {
+        if (draggingBookId != null && hasMoved) onSaveOrder()
+        cancel()
+    }
+
+    private fun updateAutoScrollDirection() {
+        val viewport = viewportBounds
+        autoScrollDirection = when {
+            draggingBookId == null || viewport == null -> 0
+            pointerPosition.y < viewport.top + edgeSizePx -> -1
+            pointerPosition.y > viewport.bottom - edgeSizePx -> 1
+            else -> 0
+        }
+    }
+
+    fun cancel() {
+        draggingBookId = null
+        dragOffset = Offset.Zero
+        pointerPosition = Offset.Zero
+        lastTargetId = null
+        autoScrollDirection = 0
+        hasMoved = false
+    }
+}
+
+private fun Modifier.shelfReorder(
+    state: ShelfDragState,
+    bookId: String,
+    enabled: Boolean,
+    edgeSizePx: Float,
+    onMoveBook: (String, String) -> Unit,
+    onSaveOrder: () -> Unit,
+): Modifier {
+    if (!enabled) return this
+    return onGloballyPositioned { state.updateBounds(bookId, it.boundsInRoot()) }
+        .graphicsLayer {
+            val dragging = state.draggingBookId == bookId
+            val scale = if (dragging) 1.02f else 1f
+            scaleX = scale
+            scaleY = scale
+            alpha = if (dragging) 0.9f else 1f
+            translationX = if (dragging) state.dragOffset.x else 0f
+            translationY = if (dragging) state.dragOffset.y else 0f
+            shadowElevation = if (dragging) 4.dp.toPx() else 0f
+        }
+        .zIndex(if (state.draggingBookId == bookId) 1f else 0f)
+        .pointerInput(state, bookId, enabled, edgeSizePx) {
+            detectDragGesturesAfterLongPress(
+                onDragStart = { state.start(bookId, it, edgeSizePx) },
+                onDragEnd = { state.finish(onSaveOrder) },
+                onDragCancel = { state.finish(onSaveOrder) },
+                onDrag = { change, amount ->
+                    change.consume()
+                    state.drag(bookId, amount, edgeSizePx, onMoveBook)
+                },
+            )
+        }
 }
 
 @Composable

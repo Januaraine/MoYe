@@ -211,6 +211,7 @@ class BookRepository(
                     opened.text.length.toLong()
                 }
                 library.updateProgress(id, record.charOffset, total)
+                library.markRead(id, System.currentTimeMillis())
                 val refreshed = library.get(id) ?: record
                 ContentLoad.Ready(ensureCover(refreshed, opened), opened)
             }

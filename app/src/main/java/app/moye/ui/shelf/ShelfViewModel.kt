@@ -5,11 +5,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import app.moye.core.library.BookRecord
+import app.moye.core.library.filterBooks
+import app.moye.core.library.sortShelfBooks
 import app.moye.core.model.Appearance
 import app.moye.core.model.ImportError
 import app.moye.core.model.RemovalChoice
 import app.moye.core.model.RemovalResult
 import app.moye.core.settings.FileSettingsStore
+import app.moye.core.settings.ShelfSortMode
 import app.moye.data.BookRepository
 import app.moye.data.ImportReport
 import app.moye.data.ShelfSnapshot
@@ -32,6 +35,7 @@ data class ShelfUiState(
     val loadFailed: Boolean = false,
     val books: List<BookRecord> = emptyList(),
     val gridMode: Boolean = true,
+    val sortMode: ShelfSortMode = ShelfSortMode.RECENT,
     val query: String = "",
     val importing: Boolean = false,
     val importError: ImportError? = null,
@@ -58,10 +62,20 @@ class ShelfViewModel(
 
     fun refresh() {
         val settings = settingsStore.load()
-        _state.update { it.copy(languageTag = settings.languageTag, appearance = settings.appearance) }
+        _state.update {
+            it.copy(
+                languageTag = settings.languageTag,
+                appearance = settings.appearance,
+                sortMode = settings.shelfSortMode,
+            )
+        }
         when (val snapshot = repository.loadShelf()) {
             is ShelfSnapshot.Ready -> _state.update {
-                it.copy(loading = false, loadFailed = false, books = snapshot.books)
+                it.copy(
+                    loading = false,
+                    loadFailed = false,
+                    books = sortShelfBooks(snapshot.books, settings.shelfSortMode, settings.customBookOrder),
+                )
             }
             ShelfSnapshot.Failed -> _state.update { it.copy(loading = false, loadFailed = true) }
         }
@@ -71,8 +85,21 @@ class ShelfViewModel(
             }
             if (!changed) return@launch
             when (val snapshot = repository.loadShelf()) {
-                is ShelfSnapshot.Ready -> _state.update {
-                    it.copy(loading = false, loadFailed = false, books = snapshot.books, coverRevision = it.coverRevision + 1)
+                is ShelfSnapshot.Ready -> {
+                    val latestSettings = settingsStore.load()
+                    _state.update {
+                        it.copy(
+                            loading = false,
+                            loadFailed = false,
+                            books = sortShelfBooks(
+                                snapshot.books,
+                                latestSettings.shelfSortMode,
+                                latestSettings.customBookOrder,
+                            ),
+                            sortMode = latestSettings.shelfSortMode,
+                            coverRevision = it.coverRevision + 1,
+                        )
+                    }
                 }
                 ShelfSnapshot.Failed -> Unit
             }
@@ -85,6 +112,61 @@ class ShelfViewModel(
 
     fun toggleGridMode() {
         _state.update { it.copy(gridMode = !it.gridMode) }
+    }
+
+    fun setSortMode(mode: ShelfSortMode) {
+        val current = _state.value
+        val settings = settingsStore.update {
+            val customOrder = if (mode == ShelfSortMode.CUSTOM && it.customBookOrder.isEmpty()) {
+                current.books.map(BookRecord::id)
+            } else {
+                it.customBookOrder
+            }
+            it.copy(shelfSortMode = mode, customBookOrder = customOrder)
+        }
+        _state.update {
+            it.copy(
+                sortMode = settings.shelfSortMode,
+                books = sortShelfBooks(it.books, settings.shelfSortMode, settings.customBookOrder),
+            )
+        }
+    }
+
+    fun moveBook(bookId: String, targetId: String) {
+        val current = _state.value
+        if (current.sortMode != ShelfSortMode.CUSTOM || bookId == targetId) return
+
+        val visible = filterBooks(current.books, current.query).toMutableList()
+        val fromIndex = visible.indexOfFirst { it.id == bookId }
+        val targetIndex = visible.indexOfFirst { it.id == targetId }
+        if (fromIndex < 0 || targetIndex < 0) return
+
+        val moved = visible.removeAt(fromIndex)
+        visible.add(targetIndex, moved)
+        val visibleIds = visible.mapTo(mutableSetOf(), BookRecord::id)
+        var visibleIndex = 0
+        val reordered = current.books.map { book ->
+            if (book.id in visibleIds) visible[visibleIndex++] else book
+        }
+        val customOrder = reordered.map(BookRecord::id)
+        _state.update {
+            if (it.sortMode != ShelfSortMode.CUSTOM) it else {
+                it.copy(
+                    books = sortShelfBooks(reordered, ShelfSortMode.CUSTOM, customOrder),
+                )
+            }
+        }
+    }
+
+    fun saveCustomOrder() {
+        val current = _state.value
+        if (current.sortMode != ShelfSortMode.CUSTOM) return
+        settingsStore.update {
+            it.copy(
+                shelfSortMode = ShelfSortMode.CUSTOM,
+                customBookOrder = current.books.map(BookRecord::id),
+            )
+        }
     }
 
     fun importAll(uris: List<Uri>) {
